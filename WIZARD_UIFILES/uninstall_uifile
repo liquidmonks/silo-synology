@@ -1,0 +1,18 @@
+[
+  {
+    "step_title": "Uninstall Options",
+    "items": [
+      {
+        "type": "multiselect",
+        "desc": "Your media shared folders are NEVER modified or deleted. Choose whether to keep or delete Silo's internal database, artwork cache, and configuration in /var/packages/silo/var:",
+        "subitems": [
+          {
+            "key": "pkgwizard_remove_appdata",
+            "desc": "Delete Silo internal database, artwork cache, and generated configuration (.env)",
+            "defaultValue": false
+          }
+        ]
+      }
+    ]
+  }
+]

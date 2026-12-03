@@ -1,0 +1,45 @@
+# === Secret & Credential Protection ===
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!.env*.example
+!**/.env.example
+!**/.env*.example
+
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.keystore
+*.jks
+*.mobileprovision
+id_rsa*
+id_ed25519*
+id_ecdsa*
+
+# === Build Artifacts ===
+dist/
+*.spk
+*.spk.sha256
+__pycache__/
+*.pyc
+
+# === Local OS & Editor Files ===
+.DS_Store
+tmp/
+.idea/
+.vscode/
+
+# === Keep Internal Local AI Workspace Files Out of Public Git ===
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+HANDOFF.md
+.agents/
+.claude/
+.gemini/
+.bridge/
+.ai-help/

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+. "$(dirname "$0")/common"
+
+log "Preparing Silo upgrade (preserving ${PKG_VAR} database and configuration)..."
+stop_silo
+stop_postgres
+exit 0

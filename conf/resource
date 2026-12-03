@@ -1,0 +1,16 @@
+{
+  "video-driver": {},
+  "port-config": {
+    "protocol-file": "ui/silo.sc"
+  },
+  "data-share": {
+    "shares": [
+      {
+        "name": "{{pkgwizard_media_share}}",
+        "permission": {
+          "ro": ["silo"]
+        }
+      }
+    ]
+  }
+}

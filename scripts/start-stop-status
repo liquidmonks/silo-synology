@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+. "$(dirname "$0")/common"
+
+case "${1:-}" in
+    start)
+        start_postgres
+        start_silo
+        ;;
+    stop)
+        stop_silo
+        stop_postgres
+        ;;
+    status)
+        if postgres_running && silo_running; then
+            exit 0
+        fi
+        exit 3
+        ;;
+    restart)
+        stop_silo
+        stop_postgres
+        start_postgres
+        start_silo
+        ;;
+    log)
+        printf '%s\n' "${SILO_LOG_FILE}"
+        ;;
+    *)
+        printf 'Usage: %s {start|stop|status|restart|log}\n' "$0" >&2
+        exit 1
+        ;;
+esac
+exit 0

@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+. "$(dirname "$0")/common"
+
+ensure_pgdata
+ACTIVE_PORT="$(read_env_value PORT 8090)"
+sync_ui_port "${ACTIVE_PORT}"
+log "Completed Silo upgrade; preserved existing database and .env settings."
+exit 0

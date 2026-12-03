@@ -1,0 +1,82 @@
+#!/bin/sh
+set -eu
+. "$(dirname "$0")/common"
+
+ensure_dirs
+
+MEDIA_SHARE="${pkgwizard_media_share:-media}"
+PORT="${pkgwizard_port:-8090}"
+JF_PORT="${pkgwizard_jf_port:-8096}"
+ABS_PORT="${pkgwizard_abs_port:-13378}"
+ENABLE_JF="${pkgwizard_enable_jf:-false}"
+ENABLE_ABS="${pkgwizard_enable_abs:-false}"
+SECRET_KEY="${pkgwizard_secret_key:-}"
+
+# Resolve the actual Synology shared folder path if DSM created /var/packages/silo/shares/<name>.
+SHARE_LINK="/var/packages/${PKG_NAME}/shares/${MEDIA_SHARE}"
+if [ -e "${SHARE_LINK}" ] && command -v realpath >/dev/null 2>&1; then
+    MEDIA_ROOT="$(realpath "${SHARE_LINK}" 2>/dev/null || printf '/volume1/%s' "${MEDIA_SHARE}")"
+elif [ -d "/volume2/${MEDIA_SHARE}" ] && [ ! -d "/volume1/${MEDIA_SHARE}" ]; then
+    MEDIA_ROOT="/volume2/${MEDIA_SHARE}"
+else
+    MEDIA_ROOT="/volume1/${MEDIA_SHARE}"
+fi
+
+# Preserve existing .env across reinstalls/upgrades unless missing.
+if [ ! -f "${ENV_FILE}" ]; then
+    if [ -z "${SECRET_KEY}" ]; then
+        if command -v openssl >/dev/null 2>&1; then
+            SECRET_KEY="$(openssl rand -base64 48 | tr -d '\r\n')"
+        else
+            SECRET_KEY="$(head -c 48 /dev/urandom | base64 | tr -d '\r\n')"
+        fi
+        log "Generated a new at-rest SECRET_KEY in ${ENV_FILE}."
+    fi
+
+    umask 077
+    cat > "${ENV_FILE}" <<ENV
+# Silo Native Synology DSM Configuration
+DATABASE_URL=postgres://silo@/silo?host=${PG_RUN_DIR}&sslmode=disable
+SECRET_KEY=${SECRET_KEY}
+
+# Primary Web UI & API listener
+PORT=${PORT}
+
+# Optional compatibility listeners (disabled by default to avoid colliding with
+# existing Jellyfin or Audiobookshelf installs on the same NAS)
+SILO_JELLYFIN_ENABLED=${ENABLE_JF}
+JF_PORT=${JF_PORT}
+SILO_AUDIOBOOKSHELF_ENABLED=${ENABLE_ABS}
+ABS_PORT=${ABS_PORT}
+
+# Lean single-NAS footprint: Redis and Meilisearch remain off by default
+ENABLE_REDIS=false
+ENABLE_MEILISEARCH=false
+SILO_SEARCH_PROVIDER=postgres
+
+# All writable state confined inside DSM package var/tmp directories
+SILO_ARTWORK_PATH=${ARTWORK_DIR}
+SILO_PLUGIN_CACHE_DIR=${PLUGINS_DIR}
+SILO_TRANSCODE_DIR=${TRANSCODE_DIR}
+SILO_DOWNLOAD_ARTIFACT_DIR=${DOWNLOAD_ARTIFACTS_DIR}
+SILO_FFMPEG_PATH=${FFMPEG_BIN_DIR}/ffmpeg
+
+# Auto-tune PostgreSQL conservatively for shared NAS workloads
+POSTGRES_TUNE=auto
+POSTGRES_TUNE_MEMORY=1GB
+POSTGRES_TUNE_STORAGE=ssd
+
+# Reference media root granted via DSM data-share
+MEDIA_ROOT=${MEDIA_ROOT}
+ENV
+    chmod 0600 "${ENV_FILE}"
+fi
+
+ACTIVE_PORT="$(read_env_value PORT "${PORT}")"
+sync_ui_port "${ACTIVE_PORT}"
+
+# Initialize relocatable PostgreSQL cluster offline during postinst so first start is fast.
+ensure_pgdata
+
+log "Configured Silo Native DSM package (port=${ACTIVE_PORT}, media=${MEDIA_ROOT})."
+exit 0

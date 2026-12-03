@@ -1,0 +1,259 @@
+# shellcheck shell=sh
+# Shared helper library sourced by all DSM lifecycle scripts.
+# Strictly unprivileged ("run-as": "package") — zero root or Docker calls.
+
+PKG_NAME="${SYNOPKG_PKGNAME:-silo}"
+PKG_DEST="${SYNOPKG_PKGDEST:-/var/packages/${PKG_NAME}/target}"
+PKG_VAR="${SYNOPKG_PKGVAR:-/var/packages/${PKG_NAME}/var}"
+PKG_TMP="${SYNOPKG_PKGTMP:-/var/packages/${PKG_NAME}/tmp}"
+PKG_HOME="${SYNOPKG_PKGHOME:-/var/packages/${PKG_NAME}/home}"
+
+PG_BIN_DIR="${PKG_DEST}/pgsql/usr/lib/postgresql/18/bin"
+PG_LIB_DIR="${PKG_DEST}/pgsql/usr/lib/postgresql/18/lib"
+PG_SHARE_DIR="${PKG_DEST}/pgsql/usr/share/postgresql/18"
+FFMPEG_BIN_DIR="${PKG_DEST}/ffmpeg/bin"
+SILO_BIN="${PKG_DEST}/bin/silo"
+
+PGDATA="${PKG_VAR}/pgdata"
+PG_RUN_DIR="${PKG_VAR}/run"
+LOG_DIR="${PKG_VAR}/logs"
+DATA_DIR="${PKG_VAR}/data"
+ARTWORK_DIR="${DATA_DIR}/artwork"
+PLUGINS_DIR="${PKG_VAR}/plugins"
+CACHE_DIR="${PKG_VAR}/cache"
+FONTCONFIG_CACHE_DIR="${CACHE_DIR}/fontconfig"
+TRANSCODE_DIR="${PKG_TMP}/transcode"
+DOWNLOAD_ARTIFACTS_DIR="${PKG_TMP}/download-artifacts"
+
+ENV_FILE="${PKG_VAR}/.env"
+SILO_PID_FILE="${PG_RUN_DIR}/silo.pid"
+SILO_LOG_FILE="${LOG_DIR}/silo.log"
+PG_LOG_FILE="${LOG_DIR}/postgresql.log"
+
+log() {
+    printf '[silo-spk] %s\n' "$*"
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ] && [ -w "${SYNOPKG_TEMP_LOGFILE}" ]; then
+        printf '%s\n' "$*" >> "${SYNOPKG_TEMP_LOGFILE}"
+    fi
+}
+
+export_runtime_env() {
+    PATH="${PKG_DEST}/bin:${FFMPEG_BIN_DIR}:${PG_BIN_DIR}:${PATH}"
+    LOCPATH="${PKG_DEST}/runtime/locale"
+    GCONV_PATH="${PKG_DEST}/runtime/gconv"
+    TZDIR="${PKG_DEST}/runtime/zoneinfo"
+    SSL_CERT_FILE="${PKG_DEST}/runtime/certs/ca-certificates.crt"
+    FONTCONFIG_FILE="${PKG_DEST}/runtime/fonts/fonts.conf"
+    FONTCONFIG_PATH="${PKG_DEST}/runtime/fonts"
+    XDG_CACHE_HOME="${CACHE_DIR}"
+    LANG="en_US.UTF-8"
+    LC_ALL="en_US.UTF-8"
+    HOME="${PKG_HOME}"
+    TMPDIR="${PKG_TMP}"
+    export PATH LOCPATH GCONV_PATH TZDIR SSL_CERT_FILE FONTCONFIG_FILE FONTCONFIG_PATH
+    export XDG_CACHE_HOME LANG LC_ALL HOME TMPDIR
+}
+
+ensure_dirs() {
+    mkdir -p \
+        "${PKG_VAR}" \
+        "${PKG_TMP}" \
+        "${PKG_HOME}" \
+        "${PGDATA}" \
+        "${PG_RUN_DIR}" \
+        "${LOG_DIR}" \
+        "${ARTWORK_DIR}" \
+        "${PLUGINS_DIR}" \
+        "${FONTCONFIG_CACHE_DIR}" \
+        "${TRANSCODE_DIR}" \
+        "${DOWNLOAD_ARTIFACTS_DIR}"
+    chmod 0700 "${PGDATA}" "${PG_RUN_DIR}" "${PLUGINS_DIR}"
+}
+
+read_env_value() {
+    key="$1"
+    default_val="$2"
+    if [ -f "${ENV_FILE}" ]; then
+        val="$(sed -n "s/^${key}=//p" "${ENV_FILE}" | tail -n 1 | tr -d '\r')"
+        if [ -n "${val}" ]; then
+            printf '%s' "${val}"
+            return 0
+        fi
+    fi
+    printf '%s' "${default_val}"
+}
+
+sync_ui_port() {
+    port="$1"
+    ui_cfg="${PKG_DEST}/ui/config"
+    if [ -f "${ui_cfg}" ] && [ -w "${ui_cfg}" ]; then
+        sed -i.bak "s/\"port\"[[:space:]]*:[[:space:]]*\"[0-9]*\"/\"port\": \"${port}\"/" "${ui_cfg}" && rm -f "${ui_cfg}.bak"
+    fi
+}
+
+ensure_pgdata() {
+    ensure_dirs
+    export_runtime_env
+
+    if [ ! -f "${PGDATA}/PG_VERSION" ]; then
+        log "Initializing private PostgreSQL 18 cluster in ${PGDATA}..."
+        "${PG_BIN_DIR}/initdb" \
+            -D "${PGDATA}" \
+            -L "${PG_SHARE_DIR}" \
+            -U silo \
+            --encoding=UTF8 \
+            --locale=en_US.UTF-8 \
+            --auth-local=trust \
+            --auth-host=reject >/dev/null
+    fi
+
+    if ! grep -q "^include_dir = 'conf.d'" "${PGDATA}/postgresql.conf" 2>/dev/null; then
+        printf "\ninclude_dir = 'conf.d'\n" >> "${PGDATA}/postgresql.conf"
+    fi
+
+    mkdir -p "${PGDATA}/conf.d"
+    umask 077
+    {
+        cat "${PKG_DEST}/conf/postgresql.silo.conf"
+        printf "\nunix_socket_directories = '%s'\n" "${PG_RUN_DIR}"
+        printf "dynamic_library_path = '%s:\$libdir'\n" "${PG_LIB_DIR}"
+    } > "${PGDATA}/conf.d/00-silo-synology.conf"
+
+    cat > "${PGDATA}/pg_hba.conf" <<'HBA'
+# Private 0700 Unix-socket access only (listen_addresses = '').
+local   all             all                                     trust
+local   replication     all                                     trust
+HBA
+    chmod 0600 "${PGDATA}/pg_hba.conf"
+}
+
+postgres_running() {
+    export_runtime_env
+    "${PG_BIN_DIR}/pg_isready" -h "${PG_RUN_DIR}" -U silo -d postgres >/dev/null 2>&1
+}
+
+start_postgres() {
+    ensure_pgdata
+    if postgres_running; then
+        return 0
+    fi
+
+    if [ -f "${PGDATA}/postmaster.pid" ]; then
+        old_pg_pid="$(head -n 1 "${PGDATA}/postmaster.pid" 2>/dev/null || true)"
+        if [ -n "${old_pg_pid}" ] && kill -0 "${old_pg_pid}" 2>/dev/null; then
+            log "Waiting for existing PostgreSQL process (${old_pg_pid})..."
+        else
+            rm -f "${PGDATA}/postmaster.pid"
+        fi
+    fi
+
+    log "Starting private Unix-socket PostgreSQL..."
+    "${PG_BIN_DIR}/pg_ctl" -D "${PGDATA}" -l "${PG_LOG_FILE}" -w -t 60 start >/dev/null
+
+    db_exists="$("${PG_BIN_DIR}/psql" -v ON_ERROR_STOP=1 -qAtX -h "${PG_RUN_DIR}" -U silo -d postgres -c "SELECT 1 FROM pg_database WHERE datname = 'silo'" || true)"
+    if [ "${db_exists}" != "1" ]; then
+        log "Creating 'silo' database..."
+        "${PG_BIN_DIR}/psql" -v ON_ERROR_STOP=1 -qAtX -h "${PG_RUN_DIR}" -U silo -d postgres -c "CREATE DATABASE silo" >/dev/null
+    fi
+}
+
+stop_postgres() {
+    export_runtime_env
+    if [ -f "${PGDATA}/PG_VERSION" ] && postgres_running; then
+        log "Stopping private PostgreSQL..."
+        "${PG_BIN_DIR}/pg_ctl" -D "${PGDATA}" -m fast -w -t 30 stop >/dev/null || true
+    fi
+}
+
+silo_running() {
+    if [ ! -f "${SILO_PID_FILE}" ]; then
+        return 1
+    fi
+    pid="$(cat "${SILO_PID_FILE}" 2>/dev/null || true)"
+    if [ -z "${pid}" ] || ! kill -0 "${pid}" 2>/dev/null; then
+        return 1
+    fi
+    if [ -r "/proc/${pid}/cmdline" ]; then
+        if tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null | grep -q "/var/packages/.*/bin/silo"; then
+            return 0
+        fi
+        return 1
+    fi
+    return 0
+}
+
+probe_health() {
+    port="$1"
+    url="http://127.0.0.1:${port}/api/v1/health"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsS --max-time 3 "${url}" >/dev/null 2>&1
+        return $?
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q -T 3 -O /dev/null "${url}" >/dev/null 2>&1
+        return $?
+    fi
+    return 0
+}
+
+start_silo() {
+    if silo_running; then
+        return 0
+    fi
+    rm -f "${SILO_PID_FILE}"
+    export_runtime_env
+
+    port="$(read_env_value PORT 8090)"
+    sync_ui_port "${port}"
+
+    log "Starting Silo daemon on HTTP port ${port}..."
+    (
+        cd "${PKG_VAR}" || exit 1
+        nohup "${SILO_BIN}" >> "${SILO_LOG_FILE}" 2>&1 < /dev/null &
+        printf '%s\n' "$!" > "${SILO_PID_FILE}"
+    )
+
+    i=0
+    while [ "$i" -lt 60 ]; do
+        if ! silo_running; then
+            log "ERROR: Silo exited during startup. Recent log lines:"
+            tail -n 30 "${SILO_LOG_FILE}" 2>/dev/null || true
+            return 1
+        fi
+        if probe_health "${port}"; then
+            log "Silo is healthy on http://127.0.0.1:${port}/api/v1/health."
+            return 0
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
+
+    # Migrations on very large libraries can continue past 60s; if the process
+    # is still alive, treat startup as in-progress rather than killing it.
+    if silo_running; then
+        log "Silo process is running (migrations still in progress)."
+        return 0
+    fi
+    return 1
+}
+
+stop_silo() {
+    if ! silo_running; then
+        rm -f "${SILO_PID_FILE}"
+        return 0
+    fi
+    pid="$(cat "${SILO_PID_FILE}" 2>/dev/null || true)"
+    log "Stopping Silo (PID ${pid})..."
+    kill -TERM "${pid}" 2>/dev/null || true
+    i=0
+    while [ "$i" -lt 25 ]; do
+        if ! kill -0 "${pid}" 2>/dev/null; then
+            rm -f "${SILO_PID_FILE}"
+            return 0
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
+    kill -KILL "${pid}" 2>/dev/null || true
+    rm -f "${SILO_PID_FILE}"
+    return 0
+}

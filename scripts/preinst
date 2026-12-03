@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+. "$(dirname "$0")/common"
+
+# Offline pre-install validation (zero Docker, zero network access).
+PORT="${pkgwizard_port:-8090}"
+case "$PORT" in
+    ''|*[!0-9]*)
+        log "Invalid HTTP port '${PORT}'."
+        exit 1
+        ;;
+esac
+if [ "$PORT" -lt 1024 ] || [ "$PORT" -gt 65535 ]; then
+    log "HTTP port (${PORT}) must be between 1024 and 65535 for unprivileged DSM execution."
+    exit 1
+fi
+
+exit 0

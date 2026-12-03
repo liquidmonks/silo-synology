@@ -1,0 +1,109 @@
+[
+  {
+    "step_title": "Media Library & Network Ports",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "Primary Synology shared folder containing your media (enter the Shared Folder name only, without /volume1/, e.g. media or video). DSM automatically grants read-only access to the unprivileged 'silo' package account.",
+        "subitems": [
+          {
+            "key": "pkgwizard_media_share",
+            "desc": "Media shared folder",
+            "defaultValue": "media",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[^<>:\\/\\\\|?*\"]+$/",
+                "errorText": "Enter the shared folder name only (without leading slashes)."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "Silo Web UI & streaming API HTTP port (if port 8090 is already in use on this NAS, pick another port such as 18090).",
+        "subitems": [
+          {
+            "key": "pkgwizard_port",
+            "desc": "Web UI HTTP port",
+            "defaultValue": "8090",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{2,5}$/",
+                "errorText": "Enter a valid TCP port number (1024-65535)."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "multiselect",
+        "desc": "Optional compatibility API listeners (leave unchecked if Jellyfin or Audiobookshelf already runs on this NAS to avoid port conflicts; you can also toggle them later in Silo Admin Settings).",
+        "subitems": [
+          {
+            "key": "pkgwizard_enable_jf",
+            "desc": "Enable Jellyfin-compatible API listener",
+            "defaultValue": false
+          },
+          {
+            "key": "pkgwizard_enable_abs",
+            "desc": "Enable Audiobookshelf-compatible API listener",
+            "defaultValue": false
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "Jellyfin-compatible TCP port (used when Jellyfin compatibility is enabled)",
+        "subitems": [
+          {
+            "key": "pkgwizard_jf_port",
+            "desc": "Jellyfin port",
+            "defaultValue": "8096",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{2,5}$/",
+                "errorText": "Enter a valid TCP port number."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "Audiobookshelf-compatible TCP port (used when Audiobookshelf compatibility is enabled)",
+        "subitems": [
+          {
+            "key": "pkgwizard_abs_port",
+            "desc": "Audiobookshelf port",
+            "defaultValue": "13378",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{2,5}$/",
+                "errorText": "Enter a valid TCP port number."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "Optional SECRET_KEY for at-rest settings encryption. Leave blank to auto-generate a strong random key stored privately in /var/packages/silo/var/.env.",
+        "subitems": [
+          {
+            "key": "pkgwizard_secret_key",
+            "desc": "SECRET_KEY (optional)",
+            "defaultValue": "",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

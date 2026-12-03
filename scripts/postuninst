@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+. "$(dirname "$0")/common"
+
+# Always clean transient sockets, PID files, and transcode scratch files.
+rm -rf "${PG_RUN_DIR}" "${TRANSCODE_DIR}" "${DOWNLOAD_ARTIFACTS_DIR}" 2>/dev/null || true
+
+# Only remove internal database/config if explicitly requested in the uninstall wizard.
+# User media shared folders are NEVER touched under any circumstance.
+if [ "${SYNOPKG_PKG_STATUS:-}" = "UNINSTALL" ] && [ "${pkgwizard_remove_appdata:-false}" = "true" ]; then
+    log "Removing Silo internal database and configuration in ${PKG_VAR} per wizard selection..."
+    if [ -d "${PKG_VAR}" ]; then
+        find "${PKG_VAR}" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+    fi
+fi
+
+exit 0
