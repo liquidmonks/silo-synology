@@ -1,0 +1,7 @@
+{
+  "rewrites": [
+    { "source": "/", "destination": "/api/feed" },
+    { "source": "/packages.json", "destination": "/api/feed" },
+    { "source": "/packages-dsm7.json", "destination": "/api/feed" }
+  ]
+}

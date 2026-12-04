@@ -68,6 +68,12 @@ Once added via Package Source (or installed from Synology Package Center / SynoC
    - Leave Jellyfin (`8096`) and Audiobookshelf (`13378`) compatibility listeners unchecked if you already run Jellyfin or Audiobookshelf on the same NAS (you can toggle them anytime inside Silo Admin Settings).
 4. Click **Done**, then launch **Silo** directly from your **DSM Main Menu**.
 
+### Streaming Personal Videos & Synology Drive Folders
+Silo plays any on-disk `.mp4`, `.mov`, `.mkv`, or camera/family video stored on your NAS (with direct play, remux, or hardware-accelerated transcoding, and strictly read-only access so your originals are never altered or deleted):
+- **Synology Drive Team Folders** (e.g., `/volume1/video` or `/volume1/FamilyVideos`): Enter that shared folder name during installation (or grant `Read only` to **`silo`** under **Control Panel → Shared Folder → Edit → Permissions → System internal user**), then add that folder as a library in Silo.
+- **Synology Drive Personal "My Drive"** (`/volume1/homes/<username>/Drive/...`): In **Control Panel → Shared Folder → `homes` → Edit → Permissions**, switch the dropdown from *Local users* to **`System internal user`**, check **`Read only`** for **`silo`**, and point a Silo library at `/volume1/homes/<username>/Drive/Videos` (ensure subfolders inherit read/traverse permission).
+- **Keeping Personal Videos Unmatched**: Because home videos aren't listed on TMDB/TVDB, disable online metadata providers on your personal-videos library (or mark items **Ignore unmatched** in Silo's Library Admin) so Silo keeps them playable with their local titles, chapter thumbnails, and real-time folder monitoring whenever Synology Drive syncs new videos.
+
 ---
 
 ## Building & Verifying From Source

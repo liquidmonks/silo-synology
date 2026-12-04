@@ -32,6 +32,8 @@ __pycache__/
 tmp/
 .idea/
 .vscode/
+.vercel/
+.wrangler/
 
 # === Keep Internal Local AI Workspace Files Out of Public Git ===
 AGENTS.md
