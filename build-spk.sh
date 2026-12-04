@@ -98,7 +98,6 @@ cp "${HERE}/conf/resource" "${STAGE}/conf/resource"
 cp -r "${HERE}/WIZARD_UIFILES" "${STAGE}/WIZARD_UIFILES"
 cp "${HERE}/PACKAGE_ICON.PNG" "${STAGE}/PACKAGE_ICON.PNG"
 cp "${HERE}/PACKAGE_ICON_256.PNG" "${STAGE}/PACKAGE_ICON_256.PNG"
-cp "${HERE}/LICENSE" "${STAGE}/LICENSE"
 chmod 0755 "${STAGE}/scripts"/*
 
 echo "==> Running DSM 7.2+ compliance pre-flight gates"
@@ -120,7 +119,11 @@ for s in "${STAGE}/scripts"/*; do
 done
 
 SPK="${OUT_DIR}/silo-${SILO_SPK_VERSION}-${SILO_SPK_ARCH}.spk"
-MEMBERS=(INFO package.tgz scripts conf WIZARD_UIFILES PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG LICENSE)
+# Note: AGPL-3.0 LICENSE, PLATFORM-EXCEPTION.md, THIRD_PARTY_NOTICES.md, and
+# PACKAGING_NOTICE.md are installed inside package.tgz (/var/packages/silo/target/).
+# Omitting a top-level LICENSE member from the outer .spk archive prevents DSM
+# Package Center from blocking unattended background Auto-Updates (qupgrade=true).
+MEMBERS=(INFO package.tgz scripts conf WIZARD_UIFILES PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG)
 tar_det "${SPK}" -C "${STAGE}" "${MEMBERS[@]}"
 
 SPK_SHA256="$(sha256sum "${SPK}" | awk '{print $1}')"

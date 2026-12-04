@@ -59,15 +59,18 @@ echo "Embedded React UI HTML served OK."
 run_as_pkg "LOCPATH=/var/packages/silo/target/runtime/locale /var/packages/silo/target/pgsql/usr/lib/postgresql/18/bin/psql -h /var/packages/silo/var/run -U silo -d silo -tAc \"SELECT extname FROM pg_extension WHERE extname = '\''vector'\'';\"" | grep -q vector
 echo "pgvector extension verified active in silo database."
 
-echo "--- [5/7] upgrade persistence check (preupgrade -> postupgrade -> start) ---"
+echo "--- [5/7] unattended silent auto-upgrade check (zero wizard vars: preupgrade -> postinst -> postupgrade -> start) ---"
 BEFORE_SECRET="$(grep "^SECRET_KEY=" /var/packages/silo/var/.env)"
-run_as_pkg "/var/packages/silo/scripts/preupgrade"
-run_as_pkg "/var/packages/silo/scripts/postupgrade"
+run_as_pkg "pkgwizard_media_share= pkgwizard_port= /var/packages/silo/scripts/preupgrade"
+run_as_pkg "pkgwizard_media_share= pkgwizard_port= /var/packages/silo/scripts/postinst"
+run_as_pkg "pkgwizard_media_share= pkgwizard_port= /var/packages/silo/scripts/postupgrade"
 run_as_pkg "/var/packages/silo/scripts/start-stop-status start"
 AFTER_SECRET="$(grep "^SECRET_KEY=" /var/packages/silo/var/.env)"
 [ "$BEFORE_SECRET" = "$AFTER_SECRET" ]
+grep -q "^PORT=18090$" /var/packages/silo/var/.env
 grep -q "\"port\": \"18090\"" /var/packages/silo/target/ui/config
-echo "SECRET_KEY, database, and custom DSM Main Menu port preserved across upgrade."
+grep -q "^silent_upgrade=\"yes\"$" /tmp/spk/INFO
+echo "Unattended silent auto-upgrade preserved SECRET_KEY, database, and custom DSM Main Menu port."
 
 echo "--- [6/7] stop & status exit-code verification ---"
 run_as_pkg "/var/packages/silo/scripts/start-stop-status stop"

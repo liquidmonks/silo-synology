@@ -1,0 +1,55 @@
+name: Track Upstream Silo Releases (Auto-Update SPK)
+
+on:
+  schedule:
+    - cron: "17 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  check-upstream:
+    name: Check Upstream Silo Server Digest & Trigger SPK Update
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compare upstream Silo digest against latest published SPK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          UPSTREAM_DIGEST="$(docker manifest inspect ghcr.io/silo-server/silo-server:latest | jq -r '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64") | .digest')"
+          if [ -z "${UPSTREAM_DIGEST}" ] || [ "${UPSTREAM_DIGEST}" = "null" ]; then
+            echo "Could not resolve upstream digest; skipping."
+            exit 0
+          fi
+          echo "Current upstream amd64 digest: ${UPSTREAM_DIGEST}"
+
+          LAST_TAG="$(gh release view --json tagName --jq .tagName 2>/dev/null || echo "")"
+          LAST_DIGEST=""
+          if [ -n "${LAST_TAG}" ]; then
+            LAST_DIGEST="$(gh release download "${LAST_TAG}" --pattern 'upstream-digest.txt' --output - 2>/dev/null | tr -d '\r\n' || echo "")"
+          fi
+          echo "Latest published SPK tag: ${LAST_TAG:-none} (digest=${LAST_DIGEST:-none})"
+
+          if [ -n "${LAST_DIGEST}" ] && [ "${UPSTREAM_DIGEST}" = "${LAST_DIGEST}" ]; then
+            echo "Already up to date with upstream Silo Server."
+            exit 0
+          fi
+
+          # Compute next Synology SPK revision (e.g. v0.1.0-1 -> 0.1.0-2)
+          BASE_VER="${LAST_TAG#v}"
+          if [ -z "${BASE_VER}" ]; then
+            NEXT_VER="0.1.0-1"
+          else
+            UP_PART="${BASE_VER%-*}"
+            REV_PART="${BASE_VER##*-}"
+            NEXT_REV=$((REV_PART + 1))
+            NEXT_VER="${UP_PART}-${NEXT_REV}"
+          fi
+
+          echo "New upstream Silo build detected -> dispatching release-spk.yml for ${NEXT_VER}"
+          gh workflow run release-spk.yml -f spk_version="${NEXT_VER}" -f publish_release=true

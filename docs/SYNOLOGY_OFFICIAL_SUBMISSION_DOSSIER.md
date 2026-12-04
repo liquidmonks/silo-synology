@@ -41,7 +41,7 @@ This guide covers everything required to publish **Silo (`com.liquidmonks.silo`)
 | 9 | Zero collision with DSM internal PostgreSQL (`:5432`) | Bundled Postgres 18 binds strictly to `0700` Unix socket (`listen_addresses = ''`). |
 | 10 | Host shell safety (zero global `LD_LIBRARY_PATH` pollution) | `silo.bin` uses `ld-linux --inhibit-cache`; C binaries use `DT_RPATH`. |
 | 11 | Clean `start` / `stop` / `status` exit codes (`0` running, `3` stopped) | Verified in Gate 3 & Gate 6 of `verify-mock-dsm.sh`. |
-| 12 | Upgrade preserves user database, encryption keys, and settings | Verified in Gate 5 (`preupgrade` → `postupgrade` → `start`). |
+| 12 | Unattended Package Center Auto-Update (`silent_upgrade="yes"`, `qupgrade=true`) | `conf/resource` sets `"once": true` on `data-share`; licenses live in `package.tgz`; verified in Gate 5. |
 | 13 | Uninstall leaves zero orphan processes, sockets, or user media deletions | Verified in Gate 7 (`preuninst` → `postuninst`). |
 
 ---

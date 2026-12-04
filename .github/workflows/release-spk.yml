@@ -7,6 +7,11 @@ on:
         description: "Synology SPK version (e.g. 0.1.0-1)"
         required: true
         default: "0.1.0-1"
+      publish_release:
+        description: "Create or update public GitHub Release for v<spk_version>"
+        type: boolean
+        required: false
+        default: true
   push:
     tags:
       - "v*"
@@ -15,60 +20,151 @@ permissions:
   contents: write
 
 jobs:
-  build-x86_64:
-    name: Build & 7-Gate Verify (x86_64)
-    runs-on: ubuntu-latest
+  build:
+    name: Build & 7-Gate Verify (${{ matrix.spk_arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - spk_arch: x86_64
+            runner: ubuntu-24.04
+          - spk_arch: armv8
+            runner: ubuntu-24.04-arm
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Determine SPK version
+      - name: Determine SPK version & tag
         id: ver
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "version=${{ inputs.spk_version }}" >> "$GITHUB_OUTPUT"
+            RAW="${{ inputs.spk_version }}"
+            RAW="${RAW#v}"
           else
             RAW="${GITHUB_REF_NAME#v}"
-            case "$RAW" in
-              *-*) echo "version=${RAW}" >> "$GITHUB_OUTPUT" ;;
-              *)   echo "version=${RAW}-1" >> "$GITHUB_OUTPUT" ;;
-            esac
           fi
+          case "$RAW" in
+            *-*) VER="${RAW}" ;;
+            *)   VER="${RAW}-1" ;;
+          esac
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
 
-      - name: Build standalone native x86_64 .spk
+      - name: Record upstream Silo manifest digest
+        run: |
+          mkdir -p dist
+          docker manifest inspect ghcr.io/silo-server/silo-server:latest \
+            | jq -r '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64") | .digest' \
+            > "dist/upstream-digest-${{ matrix.spk_arch }}.txt" || true
+
+      - name: Build standalone native ${{ matrix.spk_arch }} .spk
         env:
           SILO_SPK_VERSION: ${{ steps.ver.outputs.version }}
-          SILO_SPK_ARCH: x86_64
+          SILO_SPK_ARCH: ${{ matrix.spk_arch }}
           SILO_BUILD_SOURCE: official
         run: ./build-spk.sh
 
       - name: Run 7-gate unprivileged DSM 7.2+ lifecycle verification
-        run: ./verify-mock-dsm.sh "./dist/silo-${{ steps.ver.outputs.version }}-x86_64.spk"
+        run: ./verify-mock-dsm.sh "./dist/silo-${{ steps.ver.outputs.version }}-${{ matrix.spk_arch }}.spk"
 
-      - name: Generate DSM 7 Package Source metadata
-        run: |
-          ./generate-package-source.py \
-            --dist-dir ./dist \
-            --base-url "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}" \
-            --output ./dist/packages-dsm7.json
-
-      - name: Upload build artifacts
+      - name: Upload verified ${{ matrix.spk_arch }} SPK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: silo-synology-spk-${{ steps.ver.outputs.version }}
+          name: spk-${{ matrix.spk_arch }}
           path: |
-            dist/*.spk
-            dist/*.spk.sha256
-            dist/packages-dsm7.json
+            dist/silo-*-${{ matrix.spk_arch }}.spk
+            dist/silo-*-${{ matrix.spk_arch }}.spk.sha256
+            dist/upstream-digest-${{ matrix.spk_arch }}.txt
 
-      - name: Publish GitHub Release on version tag
-        if: startsWith(github.ref, 'refs/tags/v')
+  release:
+    name: Publish Multi-Arch Release & Auto-Update Feed
+    needs: build
+    if: >-
+      always() &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped') &&
+      (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true))
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine SPK version & tag
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW="${{ inputs.spk_version }}"
+            RAW="${RAW#v}"
+          else
+            RAW="${GITHUB_REF_NAME#v}"
+          fi
+          case "$RAW" in
+            *-*) VER="${RAW}" ;;
+            *)   VER="${RAW}-1" ;;
+          esac
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Download verified architecture artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ./dist
+          merge-multiple: true
+
+      - name: Generate unified DSM 7 Package Source catalog (qupgrade=true)
+        run: |
+          ls -lh ./dist
+          ./generate-package-source.py \
+            --dist-dir ./dist \
+            --base-url "https://github.com/${{ github.repository }}/releases/download/${{ steps.ver.outputs.tag }}" \
+            --output ./dist/packages-dsm7.json
+          if [ -f ./dist/upstream-digest-x86_64.txt ]; then
+            cp ./dist/upstream-digest-x86_64.txt ./dist/upstream-digest.txt
+          fi
+
+      - name: Create or update public GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VER: ${{ steps.ver.outputs.version }}
         run: |
-          gh release create "${{ github.ref_name }}" \
-            dist/*.spk \
-            dist/*.spk.sha256 \
-            dist/packages-dsm7.json \
-            --title "Silo for Synology DSM ${{ github.ref_name }}" \
-            --generate-notes
+          NOTES_FILE="$(mktemp)"
+          cat > "${NOTES_FILE}" <<EOF
+          Standalone, container-free native Synology DSM 7.2+ package (\`.spk\`) for [Silo Server](https://github.com/Silo-Server/silo-server), built and maintained by **[Liquid Monks](https://liquidmonks.com)**.
+
+          ### Highlights
+          - **Install & Auto-Update Directly in Synology Package Center**: Runs natively alongside apps like Plex and Emby with **zero Docker / Container Manager** required and unattended Package Center **Auto-Update** support (\`silent_upgrade="yes"\`, \`qupgrade=true\`).
+          - **Multi-Architecture Native Builds**: Includes verified native \`.spk\` installers for both **\`x86_64\`** (Intel & AMD Plus/Value/xs+ Series) and **\`armv8\`** (64-bit ARM DiskStations).
+          - **All-in-One Offline Bundle**: Packages unmodified official Silo Server, private \`0700\` Unix-socket PostgreSQL 18 + \`pgvector\`, \`libvips\`, and \`jellyfin-ffmpeg\`.
+          - **Verified**: Passed all 7 unprivileged DSM 7.2+ lifecycle gates (install, bundled FFmpeg, Unix-socket Postgres + migrations, HTTP health & React UI, unattended silent auto-upgrade persistence, clean stop, and safe uninstall).
+          EOF
+          sed -i 's/^          //' "${NOTES_FILE}"
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" \
+              dist/*.spk \
+              dist/*.spk.sha256 \
+              dist/packages-dsm7.json \
+              dist/PACKAGE_ICON.PNG \
+              dist/PACKAGE_ICON_256.PNG \
+              $( [ -f dist/upstream-digest.txt ] && echo dist/upstream-digest.txt ) \
+              --clobber
+            gh release edit "${TAG}" \
+              --title "Silo for Synology DSM ${TAG}" \
+              --notes-file "${NOTES_FILE}" \
+              --draft=false \
+              --latest
+          else
+            git tag -f "${TAG}" "${GITHUB_SHA}"
+            git push origin "refs/tags/${TAG}" --force
+            gh release create "${TAG}" \
+              dist/*.spk \
+              dist/*.spk.sha256 \
+              dist/packages-dsm7.json \
+              dist/PACKAGE_ICON.PNG \
+              dist/PACKAGE_ICON_256.PNG \
+              $( [ -f dist/upstream-digest.txt ] && echo dist/upstream-digest.txt ) \
+              --title "Silo for Synology DSM ${TAG}" \
+              --notes-file "${NOTES_FILE}" \
+              --latest
+          fi

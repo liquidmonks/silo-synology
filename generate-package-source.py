@@ -34,22 +34,31 @@ def inspect_spk(spk_path: pathlib.Path, base_download_url: str, dist_dir: pathli
     base = base_download_url.rstrip("/")
 
     with tarfile.open(spk_path, "r:*") as tf:
+        names = set(tf.getnames())
         info_member = tf.extractfile("INFO")
         if info_member is None:
             raise ValueError(f"{spk_path} is missing INFO")
         info = parse_info(info_member.read().decode("utf-8"))
 
+        has_root_license = "LICENSE" in names
+        has_install_wizard = any(n.startswith("WIZARD_UIFILES/install_uifile") for n in names)
+        has_upgrade_wizard = any(n.startswith("WIZARD_UIFILES/upgrade_uifile") for n in names)
+
         thumbs: list[str] = []
+        retina_url = ""
         for icon_name in ("PACKAGE_ICON.PNG", "PACKAGE_ICON_256.PNG"):
             try:
                 icon_file = tf.extractfile(icon_name)
                 if icon_file is not None:
                     (dist_dir / icon_name).write_bytes(icon_file.read())
-                    thumbs.append(f"{base}/{icon_name}")
+                    url = f"{base}/{icon_name}"
+                    thumbs.append(url)
+                    if icon_name == "PACKAGE_ICON_256.PNG":
+                        retina_url = url
             except KeyError:
                 continue
 
-    return {
+    entry: dict = {
         "package": info.get("package", "silo"),
         "version": info["version"],
         "dname": info.get("displayname", "Silo"),
@@ -64,36 +73,62 @@ def inspect_spk(spk_path: pathlib.Path, base_download_url: str, dist_dir: pathli
         "distributor": info.get("distributor", "Liquid Monks"),
         "distributor_url": info.get("distributor_url", ""),
         "support_url": info.get("support_url", ""),
+        "startable": info.get("startable", "yes"),
         "thirdparty": True,
-        "qinst": False,
-        "qupgrade": False,
+        "qinst": (not has_root_license) and (not has_install_wizard),
+        "qupgrade": (not has_root_license) and (not has_upgrade_wizard),
         "qstart": True,
         "thumbnail": thumbs,
     }
+    if info.get("changelog"):
+        entry["changelog"] = info["changelog"]
+    if retina_url:
+        entry["thumbnail_retina"] = [retina_url, retina_url]
+    return entry
+
+
+def filter_packages_for_nas(packages: list[dict], requested_arch: str) -> list[dict]:
+    if not requested_arch:
+        return packages
+    arch_norm = requested_arch.strip().lower()
+    matched = [
+        pkg
+        for pkg in packages
+        if arch_norm in {a.lower() for a in str(pkg.get("arch", "")).split()}
+        or str(pkg.get("arch", "")).strip().lower() == "noarch"
+    ]
+    return matched or packages
 
 
 class SpkSourceHandler(http.server.SimpleHTTPRequestHandler):
-    index_bytes: bytes = b"{}"
+    all_packages: list[dict] = []
 
-    def _serve_feed(self) -> None:
+    def _serve_feed(self, requested_arch: str = "") -> None:
+        pkgs = filter_packages_for_nas(self.all_packages, requested_arch)
+        body = json.dumps({"packages": pkgs}, indent=2).encode("utf-8") + b"\n"
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(self.index_bytes)))
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(self.index_bytes)
+        self.wfile.write(body)
 
     def do_GET(self) -> None:
-        path_only = self.path.split("?", 1)[0]
-        if path_only in ("/", "/packages.json", "/packages-dsm7.json"):
-            self._serve_feed()
+        from urllib.parse import parse_qs, urlsplit
+
+        parsed = urlsplit(self.path)
+        if parsed.path in ("/", "/packages.json", "/packages-dsm7.json"):
+            qs = parse_qs(parsed.query)
+            self._serve_feed(qs.get("arch", [""])[0])
             return
         super().do_GET()
 
     def do_POST(self) -> None:
+        from urllib.parse import parse_qs
+
         length = int(self.headers.get("Content-Length", "0") or "0")
-        if length > 0:
-            _ = self.rfile.read(min(length, 65536))
-        self._serve_feed()
+        raw = self.rfile.read(min(length, 65536)).decode("utf-8", errors="replace") if length > 0 else ""
+        form = parse_qs(raw)
+        self._serve_feed(form.get("arch", [""])[0])
 
 
 def main() -> int:
@@ -118,7 +153,7 @@ def main() -> int:
     if args.serve:
         host, port_s = args.serve.rsplit(":", 1)
         handler_cls = functools.partial(SpkSourceHandler, directory=str(dist_dir))
-        SpkSourceHandler.index_bytes = payload
+        SpkSourceHandler.all_packages = packages
         srv = http.server.ThreadingHTTPServer((host, int(port_s)), handler_cls)
         print(f"Serving Synology Package Source on http://{host}:{port_s} -> {dist_dir}")
         srv.serve_forever()

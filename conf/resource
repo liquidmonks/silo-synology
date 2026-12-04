@@ -7,6 +7,7 @@
     "shares": [
       {
         "name": "{{pkgwizard_media_share}}",
+        "once": true,
         "permission": {
           "ro": ["silo"]
         }
