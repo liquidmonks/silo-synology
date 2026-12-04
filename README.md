@@ -6,6 +6,19 @@ Designed so Synology NAS owners can search, install, launch, and **auto-update**
 
 ---
 
+## Synology DSM Package Center & Native Runtime Preview
+
+### 1. Searchable Directly in Synology Package Center (Alongside Plex & Emby)
+![Silo in Synology DSM 7.2+ Package Center Search](./docs/screenshots/package-center-search.png)
+
+### 2. Package Details, Liquid Monks Attribution & Unattended Auto-Update
+![Silo Package Details and Auto-Update in Synology Package Center](./docs/screenshots/package-center-details.png)
+
+### 3. Live Native Silo Web UI (Zero Docker, Bundled Unix-Socket PostgreSQL 18 + `pgvector`)
+![Live Silo Server First-Run Setup Running Natively from SPK](./docs/screenshots/silo-native-live.png)
+
+---
+
 ## Why a Native Synology App Instead of Docker?
 
 | Capability | Typical Container Setup (e.g. Docker / Compose) | `silo-synology` Native DSM `.spk` |

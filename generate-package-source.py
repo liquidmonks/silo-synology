@@ -58,6 +58,14 @@ def inspect_spk(spk_path: pathlib.Path, base_download_url: str, dist_dir: pathli
             except KeyError:
                 continue
 
+    screenshots_dir = pathlib.Path(__file__).resolve().parent / "docs" / "screenshots"
+    raw_base = "https://raw.githubusercontent.com/liquidmonks/silo-synology/main/docs/screenshots"
+    snapshots = [
+        f"{raw_base}/{name}"
+        for name in ("package-center-search.png", "package-center-details.png", "silo-native-live.png")
+        if (screenshots_dir / name).is_file()
+    ]
+
     entry: dict = {
         "package": info.get("package", "silo"),
         "version": info["version"],
@@ -80,6 +88,8 @@ def inspect_spk(spk_path: pathlib.Path, base_download_url: str, dist_dir: pathli
         "qstart": True,
         "thumbnail": thumbs,
     }
+    if snapshots:
+        entry["snapshot"] = snapshots
     if info.get("changelog"):
         entry["changelog"] = info["changelog"]
     if retina_url:
