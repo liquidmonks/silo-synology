@@ -54,8 +54,11 @@ flowchart LR
 ## Installation & Automatic Updates on Synology DSM 7.2+
 
 ### Option A — Package Center Repository (Searchable + Auto-Updates)
-Once added via Package Source (or installed from Synology Package Center / SynoCommunity):
-1. Open **DSM → Package Center → Settings → Package Sources → Add** (when using the Liquid Monks Package Source URL or [`package-source-worker/`](./package-source-worker)).
+Add the live Liquid Monks HTTPS Package Source once in DSM to search, install, and auto-update Silo natively inside Package Center:
+1. Open **DSM → Package Center → Settings → Package Sources → Add** and enter:
+   - **Name**: `Liquid Monks`
+   - **Location**: `https://silo-synology-packages.vercel.app`
+   *(You can also self-host the same stateless feed handler using [`package-source-worker/`](./package-source-worker).)*
 2. Search **`Silo`** directly inside **Package Center** and click **Install**.
 3. Check **Enable auto-update** on Silo in Package Center. Whenever a new Silo release is published, GitHub Actions ([`upstream-auto-update.yml`](./.github/workflows/upstream-auto-update.yml) & [`release-spk.yml`](./.github/workflows/release-spk.yml)) automatically builds, 7-gate-verifies, and publishes the updated `.spk` + `packages-dsm7.json` feed, and DSM upgrades Silo in place while preserving your database, encryption keys, shared-folder permissions, and custom port.
 
