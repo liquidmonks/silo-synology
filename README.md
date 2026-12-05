@@ -1,5 +1,11 @@
 # Silo for Synology DSM — Native Package Center App (`.spk`)
 
+[![Release SPK](https://github.com/liquidmonks/silo-synology/actions/workflows/release-spk.yml/badge.svg)](https://github.com/liquidmonks/silo-synology/actions/workflows/release-spk.yml)
+[![Latest Release](https://img.shields.io/github/v/release/liquidmonks/silo-synology?color=0ea5e9&label=latest%20spk)](https://github.com/liquidmonks/silo-synology/releases/latest)
+[![Synology DSM](https://img.shields.io/badge/Synology%20DSM-7.2%2B-2563eb)](https://silo-synology-packages.vercel.app)
+[![Architectures](https://img.shields.io/badge/arch-x86__64%20%7C%20armv8-10b981)](https://github.com/liquidmonks/silo-synology/releases/latest)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](./LICENSE)
+
 **100% standalone, container-free, auto-updating native Synology DSM 7.2+ package (`.spk`)** for [Silo Server](https://github.com/Silo-Server/silo-server), built and maintained by **[Liquid Monks](https://liquidmonks.com)**.
 
 Designed so Synology NAS owners can search, install, launch, and **auto-update** **Silo** directly inside **Synology Package Center** alongside apps like **Plex** and **Emby**—without installing Docker / Container Manager, managing multi-container Compose stacks, or running commands over SSH.
@@ -85,14 +91,14 @@ Requirements on any Linux build host: `bash`, `python3`, `tar`, `gzip`, and `doc
 
 ```bash
 # 1. Build deterministic x86_64 or armv8 .spk (packages official unmodified upstream Silo binary)
-SILO_SPK_VERSION=0.1.0-1 SILO_SPK_ARCH=x86_64 ./build-spk.sh
+SILO_SPK_VERSION=0.1.0-2 SILO_SPK_ARCH=x86_64 ./build-spk.sh
 
 # Optional: compile Silo + React 19 UI from upstream Git source instead
-SILO_SPK_VERSION=0.1.0-1 SILO_SPK_ARCH=x86_64 SILO_BUILD_SOURCE=source ./build-spk.sh
+SILO_SPK_VERSION=0.1.0-2 SILO_SPK_ARCH=x86_64 SILO_BUILD_SOURCE=source ./build-spk.sh
 
 # 2. Run the 7-gate unprivileged DSM 7.2+ lifecycle verification suite
 #    (executes inside a bare musl Alpine container with ZERO host glibc and ZERO root)
-./verify-mock-dsm.sh ./dist/silo-0.1.0-1-x86_64.spk
+./verify-mock-dsm.sh ./dist/silo-0.1.0-2-x86_64.spk
 ```
 
 The 7-gate verification suite automatically tests:
