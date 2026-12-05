@@ -22,7 +22,7 @@ This guide covers everything required to publish **Silo (`com.liquidmonks.silo`)
      >
      > We built an open-source, 100% container-free native Synology DSM 7.2+ `.spk` package (`https://github.com/liquidmonks/silo-synology`, `AGPL-3.0`) that lets Synology NAS owners install and run **unmodified official Silo Server releases** directly from Synology Package Center as an unprivileged DSM package (bundling private Unix-socket PostgreSQL 18 + `pgvector`, `libvips`, and `jellyfin-ffmpeg`, with custom DSM package icons and all upstream notices intact).
      >
-     > Per `TRADEMARK.md`, may we have your written permission to submit this package to Synology's Package Center directory (and SynoCommunity) clearly attributed as *"Community-maintained native Synology DSM package by Liquid Monks for Silo Server (not operated by Silo Media L.L.C.)"*? We'd also be glad to contribute or link the packaging upstream if helpful!
+     > Per `TRADEMARK.md`, may we have your written permission to submit this unmodified Silo package to Synology's Package Center directory (and SynoCommunity) under the **Silo** name and official unmodified Silo icon—clearly attributed as *"Community-maintained native Synology DSM package by Liquid Monks for Silo Server (not operated by Silo Media L.L.C.)"*? We'd also be glad to link or contribute the packaging upstream if helpful!
 
 ---
 
