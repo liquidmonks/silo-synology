@@ -44,7 +44,7 @@ Designed so Synology NAS owners can search, install, launch, and **auto-update**
 
 ```mermaid
 flowchart LR
-    DSM["DSM 7.2+ Package Center & Main Menu"] -->|"Search, Install, Auto-Update & Launch"| SILO["/var/packages/silo/target/bin/silo (Official Silo + Embedded React 19 UI)"]
+    DSM["DSM 7.2+ Package Center & Main Menu"] -->|"Search, Install, Auto-Update & Launch"| SILO["/var/packages/silo/target/bin/silo (Upstream Silo Binary + React 19 UI)"]
     SILO -->|"0700 Unix Socket (/var/packages/silo/var/run)"| PG["Bundled PostgreSQL 18 + pgvector (Unprivileged 'silo' User)"]
     SILO -->|"VA-API / QSV or CPU"| FFMPEG["Bundled Relocatable Jellyfin-FFmpeg + libvips"]
     SILO -->|"DSM data-share Read-Only ACL"| MEDIA["NAS Media Shared Folder (e.g. /volume1/media)"]
