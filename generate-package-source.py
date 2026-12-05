@@ -44,6 +44,11 @@ def inspect_spk(spk_path: pathlib.Path, base_download_url: str, dist_dir: pathli
         has_install_wizard = any(n.startswith("WIZARD_UIFILES/install_uifile") for n in names)
         has_upgrade_wizard = any(n.startswith("WIZARD_UIFILES/upgrade_uifile") for n in names)
 
+        raw_icon_base = (
+            "https://raw.githubusercontent.com/liquidmonks/silo-synology/main"
+            if "github.com/liquidmonks/silo-synology/releases/download" in base
+            else base
+        )
         thumbs: list[str] = []
         retina_url = ""
         for icon_name in ("PACKAGE_ICON.PNG", "PACKAGE_ICON_256.PNG"):
@@ -51,7 +56,7 @@ def inspect_spk(spk_path: pathlib.Path, base_download_url: str, dist_dir: pathli
                 icon_file = tf.extractfile(icon_name)
                 if icon_file is not None:
                     (dist_dir / icon_name).write_bytes(icon_file.read())
-                    url = f"{base}/{icon_name}"
+                    url = f"{raw_icon_base}/{icon_name}"
                     thumbs.append(url)
                     if icon_name == "PACKAGE_ICON_256.PNG":
                         retina_url = url
