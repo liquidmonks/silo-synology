@@ -2,31 +2,42 @@ name: Track Upstream Silo Releases (Auto-Update SPK)
 
 on:
   schedule:
-    - cron: "17 8 * * *"
+    - cron: "17 8,20 * * *"
   workflow_dispatch:
+
+concurrency:
+  group: upstream-auto-update
+  cancel-in-progress: false
 
 permissions:
   contents: write
-  actions: write
 
 jobs:
   check-upstream:
-    name: Check Upstream Silo Server Digest & Trigger SPK Update
+    name: Check Upstream Silo Server Digest & Compute Next SPK Version
     runs-on: ubuntu-24.04
+    outputs:
+      update_needed: ${{ steps.check.outputs.update_needed }}
+      next_version: ${{ steps.check.outputs.next_version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Compare upstream Silo digest against latest published SPK
+      - name: Compare upstream Silo digests & semantic version against latest SPK
+        id: check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          UPSTREAM_DIGEST="$(docker manifest inspect ghcr.io/silo-server/silo-server:latest | jq -r '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64") | .digest')"
-          if [ -z "${UPSTREAM_DIGEST}" ] || [ "${UPSTREAM_DIGEST}" = "null" ]; then
-            echo "Could not resolve upstream digest; skipping."
+          MANIFEST_JSON="$(docker manifest inspect ghcr.io/silo-server/silo-server:latest)"
+          UPSTREAM_DIGEST="$(printf '%s' "${MANIFEST_JSON}" | jq -r '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64") | .digest')"
+          UPSTREAM_ARM64="$(printf '%s' "${MANIFEST_JSON}" | jq -r '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="arm64") | .digest')"
+
+          if [ -z "${UPSTREAM_DIGEST}" ] || [ "${UPSTREAM_DIGEST}" = "null" ] || [ -z "${UPSTREAM_ARM64}" ] || [ "${UPSTREAM_ARM64}" = "null" ]; then
+            echo "Upstream multi-arch manifest incomplete (amd64=${UPSTREAM_DIGEST}, arm64=${UPSTREAM_ARM64}); skipping."
+            echo "update_needed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "Current upstream amd64 digest: ${UPSTREAM_DIGEST}"
+          echo "Current upstream digests: amd64=${UPSTREAM_DIGEST} arm64=${UPSTREAM_ARM64}"
 
           LAST_TAG="$(gh release view --json tagName --jq .tagName 2>/dev/null || echo "")"
           LAST_DIGEST=""
@@ -37,19 +48,40 @@ jobs:
 
           if [ -n "${LAST_DIGEST}" ] && [ "${UPSTREAM_DIGEST}" = "${LAST_DIGEST}" ]; then
             echo "Already up to date with upstream Silo Server."
+            echo "update_needed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          # Compute next Synology SPK revision (e.g. v0.1.0-1 -> 0.1.0-2)
+          # Check whether upstream Silo-Server/silo-server published a newer semantic release tag (e.g. v1.0.0)
+          UPSTREAM_RAW_TAG="$(gh api repos/Silo-Server/silo-server/releases/latest --jq .tag_name 2>/dev/null || echo "")"
+          UPSTREAM_SEMVER="$(printf '%s' "${UPSTREAM_RAW_TAG#v}" | sed -E 's/[-+].*$//')"
+          if ! printf '%s' "${UPSTREAM_SEMVER}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            UPSTREAM_SEMVER=""
+          fi
+
           BASE_VER="${LAST_TAG#v}"
           if [ -z "${BASE_VER}" ]; then
-            NEXT_VER="0.1.0-1"
+            NEXT_VER="${UPSTREAM_SEMVER:-0.1.0}-1"
           else
             UP_PART="${BASE_VER%-*}"
             REV_PART="${BASE_VER##*-}"
-            NEXT_REV=$((REV_PART + 1))
-            NEXT_VER="${UP_PART}-${NEXT_REV}"
+            if [ -n "${UPSTREAM_SEMVER}" ] && [ "${UPSTREAM_SEMVER}" != "${UP_PART}" ] && [ "$(printf '%s\n%s\n' "${UP_PART}" "${UPSTREAM_SEMVER}" | sort -V | tail -n1)" = "${UPSTREAM_SEMVER}" ]; then
+              NEXT_VER="${UPSTREAM_SEMVER}-1"
+            else
+              NEXT_REV=$((REV_PART + 1))
+              NEXT_VER="${UP_PART}-${NEXT_REV}"
+            fi
           fi
 
-          echo "New upstream Silo build detected -> dispatching release-spk.yml for ${NEXT_VER}"
-          gh workflow run release-spk.yml -f spk_version="${NEXT_VER}" -f publish_release=true
+          echo "New upstream Silo build detected -> building & publishing SPK ${NEXT_VER}"
+          echo "update_needed=true" >> "$GITHUB_OUTPUT"
+          echo "next_version=${NEXT_VER}" >> "$GITHUB_OUTPUT"
+
+  auto-release:
+    name: Auto-Build, Verify & Publish Updated SPK
+    needs: check-upstream
+    if: needs.check-upstream.outputs.update_needed == 'true'
+    uses: ./.github/workflows/release-spk.yml
+    with:
+      spk_version: ${{ needs.check-upstream.outputs.next_version }}
+      publish_release: true

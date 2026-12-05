@@ -52,6 +52,7 @@ if [ -n "${PREBUILT_BUNDLE_DIR:-}" ]; then
 else
     echo "==> Building relocatable native bundle via Docker (${DOCKER_PLATFORM}, mode=${SILO_BUILD_SOURCE})"
     DOCKER_BUILDKIT=1 docker build \
+        --pull \
         --platform "${DOCKER_PLATFORM}" \
         --file "${HERE}/Dockerfile.bundle" \
         --target "${DOCKER_TARGET}" \

@@ -1,6 +1,17 @@
 name: Build, Verify & Release Synology SPK
 
 on:
+  workflow_call:
+    inputs:
+      spk_version:
+        description: "Synology SPK version (e.g. 0.1.0-2)"
+        required: true
+        type: string
+      publish_release:
+        description: "Create or update public GitHub Release for v<spk_version>"
+        required: false
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       spk_version:
@@ -16,6 +27,10 @@ on:
     tags:
       - "v*"
 
+concurrency:
+  group: release-spk
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -28,8 +43,10 @@ jobs:
       matrix:
         include:
           - spk_arch: x86_64
+            oci_arch: amd64
             runner: ubuntu-24.04
           - spk_arch: armv8
+            oci_arch: arm64
             runner: ubuntu-24.04-arm
     steps:
       - name: Checkout repository
@@ -37,10 +54,11 @@ jobs:
 
       - name: Determine SPK version & tag
         id: ver
+        env:
+          INPUT_VER: ${{ inputs.spk_version }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            RAW="${{ inputs.spk_version }}"
-            RAW="${RAW#v}"
+          if [ -n "${INPUT_VER}" ]; then
+            RAW="${INPUT_VER#v}"
           else
             RAW="${GITHUB_REF_NAME#v}"
           fi
@@ -51,18 +69,23 @@ jobs:
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
 
-      - name: Record upstream Silo manifest digest
+      - name: Record upstream Silo manifest digest & revision
+        id: upstream
         run: |
           mkdir -p dist
-          docker manifest inspect ghcr.io/silo-server/silo-server:latest \
-            | jq -r '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64") | .digest' \
-            > "dist/upstream-digest-${{ matrix.spk_arch }}.txt" || true
+          DIGEST="$(docker manifest inspect ghcr.io/silo-server/silo-server:latest \
+            | jq -r '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="${{ matrix.oci_arch }}") | .digest')"
+          printf '%s\n' "${DIGEST}" > "dist/upstream-digest-${{ matrix.spk_arch }}.txt"
+          UPSTREAM_SHA="$(curl -fsSL https://api.github.com/repos/Silo-Server/silo-server/commits/main | jq -r '.sha[0:8]' 2>/dev/null || echo 'latest')"
+          printf '%s\n' "${UPSTREAM_SHA}" > "dist/upstream-rev-${{ matrix.spk_arch }}.txt"
+          echo "changelog=Updates bundled official Silo Server to upstream build ${UPSTREAM_SHA} (${DIGEST:0:19}...) with private Unix-socket PostgreSQL 18 + pgvector, libvips, FFmpeg, and unattended Package Center auto-update." >> "$GITHUB_OUTPUT"
 
       - name: Build standalone native ${{ matrix.spk_arch }} .spk
         env:
           SILO_SPK_VERSION: ${{ steps.ver.outputs.version }}
           SILO_SPK_ARCH: ${{ matrix.spk_arch }}
           SILO_BUILD_SOURCE: official
+          SILO_CHANGELOG: ${{ steps.upstream.outputs.changelog }}
         run: ./build-spk.sh
 
       - name: Run 7-gate unprivileged DSM 7.2+ lifecycle verification
@@ -76,14 +99,15 @@ jobs:
             dist/silo-*-${{ matrix.spk_arch }}.spk
             dist/silo-*-${{ matrix.spk_arch }}.spk.sha256
             dist/upstream-digest-${{ matrix.spk_arch }}.txt
+            dist/upstream-rev-${{ matrix.spk_arch }}.txt
 
   release:
     name: Publish Multi-Arch Release & Auto-Update Feed
     needs: build
     if: >-
       always() &&
-      (needs.build.result == 'success' || needs.build.result == 'skipped') &&
-      (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true))
+      needs.build.result == 'success' &&
+      (startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true)
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
@@ -91,10 +115,11 @@ jobs:
 
       - name: Determine SPK version & tag
         id: ver
+        env:
+          INPUT_VER: ${{ inputs.spk_version }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            RAW="${{ inputs.spk_version }}"
-            RAW="${RAW#v}"
+          if [ -n "${INPUT_VER}" ]; then
+            RAW="${INPUT_VER#v}"
           else
             RAW="${GITHUB_REF_NAME#v}"
           fi
@@ -128,9 +153,15 @@ jobs:
           TAG: ${{ steps.ver.outputs.tag }}
           VER: ${{ steps.ver.outputs.version }}
         run: |
+          UP_REV="$(cat dist/upstream-rev-x86_64.txt 2>/dev/null || echo 'latest')"
+          UP_DIGEST="$(cat dist/upstream-digest-x86_64.txt 2>/dev/null || echo 'unknown')"
           NOTES_FILE="$(mktemp)"
           cat > "${NOTES_FILE}" <<EOF
           Standalone, container-free native Synology DSM 7.2+ package (\`.spk\`) for [Silo Server](https://github.com/Silo-Server/silo-server), built and maintained by **[Liquid Monks](https://liquidmonks.com)**.
+
+          ### Upstream Silo Server Payload
+          - **Upstream Revision**: \`${UP_REV}\`
+          - **Upstream Image Digest (\`linux/amd64\`)**: \`${UP_DIGEST}\`
 
           ### Highlights
           - **Install & Auto-Update Directly in Synology Package Center**: Runs natively alongside apps like Plex and Emby with **zero Docker / Container Manager** required and unattended Package Center **Auto-Update** support (\`silent_upgrade="yes"\`, \`qupgrade=true\`).
