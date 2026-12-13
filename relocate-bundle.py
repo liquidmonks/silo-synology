@@ -39,7 +39,17 @@ def main() -> int:
     os.chmod(bin_dir / "silo.bin", 0o755)
 
     for tool in ("ffmpeg", "ffprobe"):
-        shutil.copy2(f"/usr/lib/jellyfin-ffmpeg/{tool}", ffmpeg_bin / tool)
+        candidates = [
+            Path(f"/opt/silo-ffmpeg/bin/{tool}"),
+            Path(f"/usr/lib/jellyfin-ffmpeg/{tool}"),
+        ]
+        which_path = shutil.which(tool)
+        if which_path:
+            candidates.append(Path(which_path))
+        src_tool = next((p for p in candidates if p.is_file()), None)
+        if src_tool is None:
+            raise SystemExit(f"{tool} not found in any expected location: {candidates}")
+        shutil.copy2(src_tool, ffmpeg_bin / tool)
 
     pg_src_bin = Path(f"/usr/lib/postgresql/{pg_major}/bin")
     for tool in ("postgres", "initdb", "pg_ctl", "psql", "pg_isready", "pg_dump", "pg_restore"):
@@ -54,8 +64,9 @@ def main() -> int:
 
     # 3. Copy multiarch glibc NSS modules, gconv, CA bundle, and Noto fonts
     multiarch_dirs = [Path(p) for p in glob.glob("/lib/*-linux-gnu") + glob.glob("/usr/lib/*-linux-gnu")]
-    if Path("/usr/lib/jellyfin-ffmpeg/lib").is_dir():
-        multiarch_dirs.insert(0, Path("/usr/lib/jellyfin-ffmpeg/lib"))
+    for extra_lib_dir in ("/opt/silo-ffmpeg/lib", "/usr/lib/jellyfin-ffmpeg/lib"):
+        if Path(extra_lib_dir).is_dir():
+            multiarch_dirs.insert(0, Path(extra_lib_dir))
 
     ld_env = os.environ.copy()
     ld_env["LD_LIBRARY_PATH"] = ":".join(str(d) for d in multiarch_dirs if d.is_dir())
