@@ -54,6 +54,19 @@ export_runtime_env() {
     export XDG_CACHE_HOME LANG LC_ALL HOME TMPDIR
 }
 
+# DSM's @appdata ACL layer can make chmod fail ("linux mode: Operation not
+# permitted") even on files we own. Only chmod when the mode differs, and treat
+# failure as non-fatal: all paths are created under umask 077 / private dirs.
+safe_chmod() {
+    mode="$1"; shift
+    for target in "$@"; do
+        current="$(stat -c '%a' "${target}" 2>/dev/null || true)"
+        want="$(printf '%s' "${mode}" | sed 's/^0*//')"
+        [ "${current}" = "${want}" ] && continue
+        chmod "${mode}" "${target}" 2>/dev/null || log "WARN: could not chmod ${mode} ${target} (mode now ${current:-unknown}); continuing"
+    done
+}
+
 ensure_dirs() {
     mkdir -p \
         "${PKG_VAR}" \
@@ -67,7 +80,7 @@ ensure_dirs() {
         "${FONTCONFIG_CACHE_DIR}" \
         "${TRANSCODE_DIR}" \
         "${DOWNLOAD_ARTIFACTS_DIR}"
-    chmod 0700 "${PGDATA}" "${PG_RUN_DIR}" "${PLUGINS_DIR}"
+    safe_chmod 0700 "${PGDATA}" "${PG_RUN_DIR}" "${PLUGINS_DIR}"
 }
 
 read_env_value() {
@@ -124,7 +137,7 @@ ensure_pgdata() {
 local   all             all                                     trust
 local   replication     all                                     trust
 HBA
-    chmod 0600 "${PGDATA}/pg_hba.conf"
+    safe_chmod 0600 "${PGDATA}/pg_hba.conf"
 }
 
 postgres_running() {

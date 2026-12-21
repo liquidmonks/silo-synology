@@ -69,7 +69,7 @@ POSTGRES_TUNE_STORAGE=ssd
 # Reference media root granted via DSM data-share
 MEDIA_ROOT=${MEDIA_ROOT}
 ENV
-    chmod 0600 "${ENV_FILE}"
+    safe_chmod 0600 "${ENV_FILE}"
 fi
 
 ACTIVE_PORT="$(read_env_value PORT "${PORT}")"
