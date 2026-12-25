@@ -1,1 +1,2 @@
 *.sc linguist-detectable=false
+.conductor/ export-ignore
